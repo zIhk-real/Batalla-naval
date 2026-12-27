@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Batalla Naval</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Batalla Naval">
+<meta name="claude:search" content="Juego de batalla naval para un jugador entre dos personas por invitación. Se disparan casillas para hundir barcos escondidos antes de que el rival hunda los propios. Diseño marino pensado para celular.">
+<style>
+:root{--bg:#eaf4f8;--fg:#0d2b3e;--mar:#9fd0e3;--barco:#4a5a66;--tocado:#e4572e;--hundido:#7a1f12;--agua:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#081a27;--fg:#e6f4fb;--mar:#1d5573;--barco:#a9bbc7;--agua:#d5ecf7}}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;text-align:center}
+main{max-width:420px;margin:auto}h1{margin:0 0 4px;font-size:1.6rem}h2{font-size:1rem;margin:14px 0 6px}
+.g{display:grid;grid-template-columns:repeat(8,1fr);gap:3px}
+.c{aspect-ratio:1;border:0;border-radius:6px;background:var(--mar);padding:0;font:700 1.1rem system-ui;color:var(--agua);touch-action:manipulation}
+.b{background:var(--barco)}.x{background:var(--tocado)}.h{background:var(--hundido)}
+#mio{max-width:240px;margin:auto}#mio .c{font-size:.75rem;border-radius:3px}
+button.a{margin:10px 4px 0;padding:10px 18px;border:2px solid var(--fg);border-radius:10px;background:none;color:var(--fg);font:600 1rem system-ui}
+#msg{min-height:1.4em;margin:6px 0}#turno{font:700 1.25rem system-ui;margin:8px 0}#enlace{word-break:break-all;user-select:all}[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>⚓ Batalla Naval</h1>
+<div id="turno" aria-live="polite"></div>
+<div id="msg"></div>
+<button class="a" id="invitar" hidden>Enviar invitación</button>
+<div id="enlace"></div>
+<h2 id="te">Flota enemiga</h2><div class="g" id="rival"></div>
+<h2 id="tm">Tu flota</h2><div class="g" id="mio"></div>
+<button class="a" id="mezclar">Mover mis barcos</button><button class="a" id="listo">¡Listo!</button><button class="a" id="nuevo" hidden>Revancha</button>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const N=8,TAM=[4,3,3,2,2],$=id=>document.getElementById(id);
+function flota(){
+  const usadas=new Set(),barcos=[];
+  for(const t of TAM){
+    let b;
+    do{
+      const h=Math.random()<.5,f=Math.random()*(h?N:N-t+1)|0,c=Math.random()*(h?N-t+1:N)|0;
+      b=Array.from({length:t},(_,i)=>h?f*N+c+i:(f+i)*N+c);
+    }while(b.some(k=>usadas.has(k)));
+    b.forEach(k=>usadas.add(k));barcos.push(b);
+  }
+  return barcos;
+}
+const barcoEn=(f,k)=>f.find(b=>b.includes(k));
+const hundido=(b,tiros)=>b.every(k=>tiros.includes(k));
+const invitado=new URLSearchParams(location.search).get("sala");
+const azar=()=>Math.random().toString(36).slice(2,10);
+const miId=azar();
+let peer,con,rivalId,S,ronda=0;
+function empezar(r){
+  ronda=r;
+  S={yo:flota(),mios:{},sus:[],listo:false,listoRival:false,turno:!invitado,pend:null,fin:null,aviso:"Acomoda tus barcos y toca ¡Listo!"};
+}
+/* Sonidos generados en el momento, sin archivos */
+let ac;
+function audio(){ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state!=="running")ac.resume()}
+document.addEventListener("pointerdown",audio);
+function ruido(t,dur,tipo,f0,f1,vol){
+  const n=ac.sampleRate*dur|0,buf=ac.createBuffer(1,n,ac.sampleRate),d=buf.getChannelData(0);
+  for(let i=0;i<n;i++)d[i]=Math.random()*2-1;
+  const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();
+  src.buffer=buf;f.type=tipo;
+  f.frequency.setValueAtTime(f0,t);f.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(vol,t+.015);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  src.connect(f);f.connect(g);g.connect(ac.destination);src.start(t);
+}
+function tono(t,dur,f0,f1,vol){
+  const o=ac.createOscillator(),g=ac.createGain();
+  o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur);
+}
+function sonar(tocado){
+  if(!ac)return;
+  const t=ac.currentTime;
+  if(tocado){tono(t,.6,130,40,.35);ruido(t,.5,"lowpass",900,80,.25)}
+  else{
+    ruido(t,.35,"bandpass",2200,500,.3);ruido(t+.18,.3,"bandpass",1400,400,.18);
+    for(const [d,f] of [[.1,350],[.22,500],[.33,420]])tono(t+d,.08,f,f*2,.08);
+  }
+}
+const enviar=m=>{if(con&&con.open)con.send({...m,ronda})};
+function disparar(k){
+  if(!(con&&con.open&&S.listo&&S.listoRival&&S.turno)||S.fin||S.pend!==null||S.mios[k])return;
+  S.pend=k;enviar({t:"tiro",k});pintar();
+}
+function recibir(m){
+  if(m.t==="lleno"){S.aviso="Esa partida ya tiene dos jugadores.";rivalId="lleno";pintar();return}
+  if(m.t==="revancha"){if(m.ronda>ronda){empezar(m.ronda);pintar()}return}
+  if(m.ronda!==ronda)return;
+  if(m.t==="listo"){S.listoRival=true}
+  if(m.t==="tiro"){
+    const nuevoTiro=!S.sus.includes(m.k);
+    if(nuevoTiro)S.sus.push(m.k);
+    const b=barcoEn(S.yo,m.k),hun=b&&hundido(b,S.sus)?b:null,perdi=S.yo.every(x=>hundido(x,S.sus));
+    enviar({t:"res",k:m.k,toque:!!b,hun,perdi,flota:perdi?S.yo:null});
+    if(nuevoTiro){
+      sonar(!!b);S.turno=true;
+      S.aviso="Rival: "+(hun?"te hundió un barco 🔥":b?"te dio 💥":"cayó al agua 💧");
+      if(perdi)S.fin="perdi";
+    }
+  }
+  if(m.t==="res"&&S.pend===m.k){
+    S.pend=null;S.turno=false;
+    S.mios[m.k]=m.toque?"x":"a";
+    if(m.hun)for(const c of m.hun)S.mios[c]="h";
+    sonar(m.toque);
+    S.aviso="Tú: "+(m.hun?"¡hundido! 🔥":m.toque?"¡tocado! 💥":"agua 💧");
+    if(m.perdi)S.fin="gane";
+  }
+  pintar();
+}
+function unir(c){
+  con=c;
+  c.on("open",()=>{
+    if(S.listo)enviar({t:"listo"});
+    if(S.pend!==null)enviar({t:"tiro",k:S.pend});
+    pintar();
+  });
+  c.on("data",m=>{if(c===con)recibir(m)});
+  c.on("close",()=>{if(c===con)pintar()});
+}
+function llamar(){
+  if(!invitado||rivalId==="lleno"||!peer.open||(con&&con.open))return;
+  if(con)con.close();
+  unir(peer.connect(invitado,{reliable:true,metadata:{id:miId}}));
+}
+function conectar(){
+  if(!window.Peer){S.aviso="No cargó la conexión. Revisa tu internet y recarga.";pintar();return}
+  peer=new Peer(invitado?undefined:"bnaval-"+azar()+azar());
+  peer.on("open",()=>{llamar();pintar()});
+  peer.on("connection",c=>{
+    const mismo=c.metadata&&c.metadata.id===rivalId;
+    if(invitado||(con&&con.open&&!mismo)){c.on("open",()=>{c.send({t:"lleno"});setTimeout(()=>c.close(),500)});return}
+    if(rivalId&&!mismo)empezar(0);
+    rivalId=c.metadata&&c.metadata.id;
+    const viejo=con;unir(c);if(viejo)viejo.close();
+  });
+  peer.on("error",()=>pintar());
+}
+/* El iPhone pausa la página al cambiar de app: reconectar al volver */
+function revisar(){
+  if(!peer||peer.destroyed)return;
+  if(peer.disconnected)peer.reconnect();else llamar();
+}
+setInterval(revisar,4000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)revisar()});
+function tablero(id,pintarCelda,clic){
+  const g=$(id);g.textContent="";
+  for(let k=0;k<N*N;k++){
+    const e=document.createElement("button"),[clase,txt]=pintarCelda(k);
+    e.className="c"+clase;e.textContent=txt;
+    e.setAttribute("aria-label","Fila "+((k/N|0)+1)+", columna "+(k%N+1));
+    if(clic)e.onclick=()=>clic(k);
+    g.appendChild(e);
+  }
+}
+function pintar(){
+  const unido=!!(con&&con.open),jugando=S.listo&&S.listoRival;
+  $("turno").textContent=S.fin?(S.fin==="gane"?"🏆 ¡Ganaste!":"☠️ Perdiste")
+    :!unido?(invitado?"Conectando…":"Esperando a tu rival…")
+    :!jugando?(S.listo?"Esperando que tu rival esté listo…":"Prepara tu flota")
+    :S.turno?"🎯 ¡Te toca a ti!":"⏳ Le toca a tu rival";
+  $("msg").textContent=S.aviso;
+  $("invitar").hidden=!!invitado||unido||!(peer&&peer.open);
+  if(unido)$("enlace").textContent="";
+  tablero("rival",k=>{const v=S.mios[k];return v?[v==="a"?"":" "+v,v==="a"?"•":"✕"]:["",""]},disparar);
+  tablero("mio",k=>{const b=barcoEn(S.yo,k),t=S.sus.includes(k);return[t&&b?(hundido(b,S.sus)?" h":" x"):b?" b":"",t?(b?"✕":"•"):""]});
+  $("mezclar").hidden=$("listo").hidden=S.listo;
+  $("nuevo").hidden=!S.fin;
+}
+$("mezclar").onclick=()=>{S.yo=flota();pintar()};
+$("listo").onclick=()=>{S.listo=true;enviar({t:"listo"});pintar()};
+$("nuevo").onclick=()=>{empezar(ronda+1);enviar({t:"revancha"});pintar()};
+$("invitar").onclick=()=>{
+  const url=location.origin+location.pathname+"?sala="+peer.id;
+  if(navigator.share)navigator.share({title:"Batalla Naval",text:"¡Te reto a Batalla Naval!",url}).catch(()=>{});
+  else{$("enlace").textContent=url;navigator.clipboard?.writeText(url)}
+};
+empezar(0);pintar();conectar();
+</script>
+</body>
+</html>
