@@ -38,9 +38,30 @@ button.a{margin:10px 4px 0;padding:10px 18px;border:2px solid var(--fg);border-r
 body{min-height:100vh;color:#fff;text-shadow:0 1px 3px #0009;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Cpath d='M0 30q20-16 40 0t40 0t40 0t40 0' fill='none' stroke='%23bfeaff' stroke-opacity='.22' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M-40 75q20-16 40 0t40 0t40 0t40 0t40 0t40 0' fill='none' stroke='%23bfeaff' stroke-opacity='.12' stroke-width='4'/%3E%3C/svg%3E"),linear-gradient(#1b7fb5,#062f52) fixed}
 button.a{color:#fff;border-color:#fff;background:#06375c99}
 .g{box-shadow:0 0 0 2px #ffffff80,0 8px 20px #0006}
+#entrada{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(#1b7fb5ee,#062f52)}
+#entrada form{width:100%;max-width:320px}
+input{box-sizing:border-box;font:16px system-ui}
+#nombre{width:100%;padding:14px;border-radius:14px;border:2px solid #fff;background:#fff;color:#0d2b3e;text-align:center}
+body{padding-bottom:90px}
+#abrir{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:11;padding:12px 18px;border:1px solid #c9b6ff66;border-radius:24px;background:#2a1748cc;color:#fff;font:600 1rem system-ui}
+#chat{position:fixed;left:8px;right:8px;bottom:8px;max-width:440px;margin:auto;height:55vh;z-index:12;display:flex;flex-direction:column;border-radius:22px;border:1px solid #c9b6ff55;background:#211039c7;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);text-align:left;text-shadow:none}
+#chat header{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;font-weight:600}
+#cerrar{background:none;border:0;color:#fff;font-size:1.3rem;padding:6px}
+#lista{flex:1;overflow-y:auto;padding:0 14px}
+.m{margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}.m small{display:block;opacity:.65;font-size:.75rem}
+.m.yo{margin-left:auto;width:fit-content;max-width:80%;background:#7c5cc466;padding:8px 12px;border-radius:18px}
+#escribir{display:flex;gap:8px;align-items:center;margin:8px;padding:6px 6px 6px 16px;border-radius:26px;background:#ffffff1f;border:1px solid #ffffff33}
+#texto{flex:1;min-width:0;border:0;outline:0;background:none;color:#fff}#texto::placeholder{color:#ffffff99}
+#escribir button{width:38px;height:38px;border-radius:50%;border:0;background:#9b7be8;color:#fff;font-size:1.2rem}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
+<div id="entrada"><form id="fnombre"><h1>⚓ Batalla Naval</h1><p>¿Cómo te llamas?</p>
+<input id="nombre" maxlength="16" required autocomplete="off" placeholder="Tu nombre"><button class="a">Entrar</button></form></div>
+<button id="abrir">💬 Chat</button>
+<div id="chat" hidden><header><span id="con">Chat</span><button id="cerrar" aria-label="Cerrar chat">✕</button></header>
+<div id="lista"></div><form id="escribir"><input id="texto" maxlength="300" autocomplete="off" placeholder="Escribe un mensaje…"><button aria-label="Enviar">↑</button></form></div>
 <main>
 <h1>⚓ Batalla Naval</h1>
 <div id="turno" aria-live="polite"></div>
@@ -49,7 +70,7 @@ button.a{color:#fff;border-color:#fff;background:#06375c99}
 <div id="enlace"></div>
 <h2 id="te">Flota enemiga</h2><div class="g" id="rival"></div>
 <h2 id="tm">Tu flota</h2><div class="g" id="mio"></div>
-<button class="a" id="listo">¡Listo!</button><button class="a" id="nuevo" hidden>Revancha</button>
+<button class="a" id="listo">¡Listo!</button><button class="a" id="nuevo" hidden>Revancha</button><br><button class="a" id="sonido">🔊 Sonido</button><button class="a" id="otro" hidden>Nuevo link</button>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script>
@@ -60,19 +81,48 @@ const barcoEn=(f,k)=>f.find(b=>b.includes(k));
 const hundido=(b,tiros)=>b.every(k=>tiros.includes(k));
 const invitado=new URLSearchParams(location.search).get("sala");
 const azar=()=>Math.random().toString(36).slice(2,10);
-const miId=azar();
-let peer,con,rivalId,S,ronda=0;
+const CLAVE="bn:"+(invitado||"anfitrion");
+let G={};try{G=JSON.parse(localStorage.getItem(CLAVE))||{}}catch(e){}
+const miId=G.miId||azar();
+const miSala=G.sala||"bnaval-"+azar()+azar();
+let peer,con,rivalId=G.rivalId,S,ronda=0,nombre="",rival=G.rival||"",chat=G.chat||[],nuevos=0;
+function guardar(){if(!S)return;try{localStorage.setItem(CLAVE,JSON.stringify({miId,sala:miSala,rivalId:rivalId==="lleno"?null:rivalId,rival,chat:chat.slice(-60),S,ronda,nombre}))}catch(e){}}
 function empezar(r){
   ronda=r;
   S={yo:flota(),caidos:[],mios:{},sus:[],listo:false,listoRival:false,turno:!invitado,pend:null,fin:null,aviso:"Arrastra tus barcos; tócalos para girarlos. Luego toca ¡Listo!"};
 }
 /* Sonidos generados en el momento, sin archivos */
-let ac;
-function audio(){
-  try{navigator.audioSession.type="playback"}catch(e){}
-  ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state!=="running")ac.resume();
+let ac,salida,mudo=false,canal;
+/* Un audio en silencio en bucle hace que el iPhone use el volumen multimedia, aun en modo silencio */
+function silencio(){
+  const n=8000,v=new DataView(new ArrayBuffer(44+n*2));
+  const t=(p,x)=>[...x].forEach((c,i)=>v.setUint8(p+i,c.charCodeAt(0)));
+  t(0,"RIFF");v.setUint32(4,36+n*2,true);t(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);t(36,"data");v.setUint32(40,n*2,true);
+  const a=new Audio(URL.createObjectURL(new Blob([v],{type:"audio/wav"})));a.loop=true;a.setAttribute("playsinline","");return a;
 }
-document.addEventListener("pointerdown",audio);document.addEventListener("click",audio);
+function audio(){
+  if(mudo)return;
+  try{navigator.audioSession.type="playback"}catch(e){}
+  try{canal=canal||silencio();if(canal.paused)canal.play().catch(()=>{})}catch(e){}
+  if(!ac){
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    salida=ac.createGain();salida.connect(ac.destination);
+    olasDeFondo();
+  }
+  if(ac.state!=="running")ac.resume().catch(()=>{});
+}
+function olasDeFondo(){
+  const n=ac.sampleRate*6,buf=ac.createBuffer(1,n,ac.sampleRate),d=buf.getChannelData(0);
+  let u=0;
+  for(let i=0;i<n;i++){u=.96*u+.04*(Math.random()*2-1);d[i]=u*4}
+  const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),lfo=ac.createOscillator(),amp=ac.createGain();
+  src.buffer=buf;src.loop=true;f.type="lowpass";f.frequency.value=900;
+  g.gain.value=.07;lfo.frequency.value=.13;amp.gain.value=.05;
+  lfo.connect(amp);amp.connect(g.gain);src.connect(f);f.connect(g);g.connect(salida);src.start();lfo.start();
+}
+for(const ev of ["touchend","pointerup","click","keydown"])document.addEventListener(ev,audio);
+document.addEventListener("visibilitychange",()=>{if(!ac)return;if(document.hidden){ac.suspend();canal&&canal.pause()}else audio()});
 /* grave=true da ruido "café", sordo y sin timbre metálico */
 function ruido(t,dur,grave,tipo,f0,f1,vol,ataque){
   const n=ac.sampleRate*dur|0,buf=ac.createBuffer(1,n,ac.sampleRate),d=buf.getChannelData(0);
@@ -82,16 +132,16 @@ function ruido(t,dur,grave,tipo,f0,f1,vol,ataque){
   src.buffer=buf;f.type=tipo;f.Q.value=.5;
   f.frequency.setValueAtTime(f0,t);f.frequency.exponentialRampToValueAtTime(f1,t+dur);
   g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(vol,t+ataque);g.gain.exponentialRampToValueAtTime(.001,t+dur);
-  src.connect(f);f.connect(g);g.connect(ac.destination);src.start(t);
+  src.connect(f);f.connect(g);g.connect(salida);src.start(t);
 }
 function golpe(t,dur,f0,f1,vol){
   const o=ac.createOscillator(),g=ac.createGain();
   o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);
   g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(vol,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+dur);
-  o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur);
+  o.connect(g);g.connect(salida);o.start(t);o.stop(t+dur);
 }
 function sonar(tocado){
-  if(!ac)return;
+  if(!ac||mudo)return;
   const t=ac.currentTime;
   if(tocado){ /* puuumm */
     golpe(t,.9,110,32,.5);ruido(t,1.3,true,"lowpass",700,90,.6,.02);ruido(t,.25,false,"lowpass",1200,200,.2,.008);
@@ -118,7 +168,13 @@ function disparar(k){
   S.pend=k;enviar({t:"tiro",k});pintar();
 }
 function recibir(m){
-  if(m.t==="lleno"){S.aviso="Esa partida ya tiene dos jugadores.";rivalId="lleno";pintar();return}
+  if(m.t==="hola"){rival=String(m.n||"").slice(0,16);pintarChat();pintar();return}
+  if(m.t==="chat"){
+    chat.push({n:rival||"Rival",x:String(m.x).slice(0,300)});
+    if($("chat").hidden)nuevos++;
+    pintarChat();guardar();return;
+  }
+  if(m.t==="lleno"){S.aviso="Este enlace ya fue usado. Pide uno nuevo.";rivalId="lleno";pintar();return}
   if(m.t==="revancha"){if(m.ronda>ronda){empezar(m.ronda);pintar()}return}
   if(m.ronda!==ronda)return;
   if(m.t==="listo"){S.listoRival=true}
@@ -129,7 +185,7 @@ function recibir(m){
     enviar({t:"res",k:m.k,toque:!!b,hun,perdi,flota:perdi?S.yo:null});
     if(nuevoTiro){
       sonar(!!b);setTimeout(()=>efecto("mio",m.k,!!b));S.turno=true;
-      S.aviso="Rival: "+(hun?"te hundió un barco 🔥":b?"te dio 💥":"cayó al agua 💧");
+      S.aviso=(rival||"Rival")+": "+(hun?"te hundió un barco 🔥":b?"te dio 💥":"cayó al agua 💧");
       if(perdi)S.fin="perdi";
     }
   }
@@ -146,6 +202,7 @@ function recibir(m){
 function unir(c){
   con=c;
   c.on("open",()=>{
+    if(nombre)enviar({t:"hola",n:nombre});
     if(S.listo)enviar({t:"listo"});
     if(S.pend!==null)enviar({t:"tiro",k:S.pend});
     pintar();
@@ -160,16 +217,18 @@ function llamar(){
 }
 function conectar(){
   if(!window.Peer){S.aviso="No cargó la conexión. Revisa tu internet y recarga.";pintar();return}
-  peer=new Peer(invitado?undefined:"bnaval-"+azar()+azar());
+  peer=new Peer(invitado?undefined:miSala);
   peer.on("open",()=>{llamar();pintar()});
   peer.on("connection",c=>{
     const mismo=c.metadata&&c.metadata.id===rivalId;
-    if(invitado||(con&&con.open&&!mismo)){c.on("open",()=>{c.send({t:"lleno"});setTimeout(()=>c.close(),500)});return}
-    if(rivalId&&!mismo)empezar(0);
+    if(invitado||(rivalId&&!mismo)){c.on("open",()=>{c.send({t:"lleno"});setTimeout(()=>c.close(),500)});return}
     rivalId=c.metadata&&c.metadata.id;
-    const viejo=con;unir(c);if(viejo)viejo.close();
+    const viejo=con;unir(c);if(viejo)viejo.close();guardar();
   });
-  peer.on("error",()=>pintar());
+  peer.on("error",e=>{
+    if(e&&e.type==="unavailable-id"){peer.destroy();setTimeout(conectar,3000)}
+    pintar();
+  });
 }
 /* El iPhone pausa la página al cambiar de app: reconectar al volver */
 function revisar(){
@@ -254,9 +313,11 @@ function pintar(){
   $("turno").textContent=S.fin?(S.fin==="gane"?"🏆 ¡Ganaste!":"☠️ Perdiste")
     :!unido?(invitado?"Conectando…":"Esperando a tu rival…")
     :!jugando?(S.listo?"Esperando que tu rival esté listo…":"Prepara tu flota")
-    :S.turno?"🎯 ¡Te toca a ti!":"⏳ Le toca a tu rival";
+    :S.turno?"🎯 ¡Te toca, "+nombre+"!":"⏳ Le toca a "+(rival||"tu rival");
   $("msg").textContent=S.aviso;
-  $("invitar").hidden=!!invitado||unido||!(peer&&peer.open);
+  $("invitar").hidden=!!invitado||!!rivalId||!(peer&&peer.open);
+  $("otro").hidden=!!invitado||!rivalId;
+  guardar();
   if(unido)$("enlace").textContent="";
   const r=tablero("rival",k=>{const v=S.mios[k];return v?[v==="a"?"":" "+v,v==="a"?"•":v==="x"?"✕":""]:["",""]},disparar);
   for(const b of S.caidos)ponerBarco(r,b,"hundido");
@@ -277,7 +338,45 @@ $("invitar").onclick=()=>{
   if(navigator.share)navigator.share({title:"Batalla Naval",text:"¡Te reto a Batalla Naval!",url}).catch(()=>{});
   else{$("enlace").textContent=url;navigator.clipboard?.writeText(url)}
 };
-empezar(0);pintar();conectar();
+function pintarChat(){
+  const l=$("lista");l.textContent="";
+  for(const m of chat){
+    const d=document.createElement("div"),q=document.createElement("small");
+    d.className="m"+(m.yo?" yo":"");q.textContent=m.n;d.append(q,m.x);l.appendChild(d);
+  }
+  l.scrollTop=l.scrollHeight;
+  $("con").textContent=rival?"Chat con "+rival:"Chat";
+  $("abrir").textContent="💬 Chat"+(nuevos?" ("+nuevos+")":"");
+}
+$("abrir").onclick=()=>{$("chat").hidden=false;nuevos=0;pintarChat()};
+$("cerrar").onclick=()=>{$("chat").hidden=true};
+$("escribir").onsubmit=e=>{
+  e.preventDefault();
+  const x=$("texto").value.trim();
+  if(!x||!(con&&con.open))return;
+  enviar({t:"chat",x});chat.push({n:nombre,x,yo:true});$("texto").value="";pintarChat();guardar();
+};
+/* Sube el chat cuando el teclado del celular lo taparía */
+window.visualViewport?.addEventListener("resize",()=>{
+  const v=window.visualViewport,t=Math.max(0,innerHeight-v.height-v.offsetTop);
+  $("chat").style.bottom=(t+8)+"px";$("chat").style.height=Math.min(v.height*.8,innerHeight*.55)+"px";
+});
+$("sonido").onclick=()=>{
+  mudo=!mudo;$("sonido").textContent=mudo?"🔇 Sin sonido":"🔊 Sonido";
+  if(mudo){ac&&ac.suspend();canal&&canal.pause()}else audio();
+};
+$("otro").onclick=()=>{
+  if($("otro").dataset.ok){try{localStorage.removeItem(CLAVE)}catch(e){}location.reload();return}
+  $("otro").dataset.ok=1;$("otro").textContent="Toca otra vez para borrar esta partida";
+};
+$("nombre").value=G.nombre||"";
+$("fnombre").onsubmit=e=>{
+  e.preventDefault();
+  const n=$("nombre").value.trim();if(!n)return;
+  nombre=n;$("entrada").hidden=true;$("nombre").blur();audio();conectar();pintar();
+};
+if(G.S){S=G.S;ronda=G.ronda||0}else empezar(0);
+pintar();pintarChat();
 </script>
 </body>
 </html>
